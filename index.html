@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>School Stock Market</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; background:#111; color:#fff; padding:20px; }
+    h1,h2 { text-align:center; }
+    .hidden { display:none; }
+    .stock { border:1px solid #444; padding:10px; margin:10px; border-radius:8px; background:#222; }
+    button { padding:5px 10px; margin:5px; cursor:pointer; }
+    input { margin:5px; padding:5px; }
+    .adminBox { background:#333; padding:10px; margin:10px; border-radius:8px; }
+  </style>
+</head>
+<body>
+  <h1>📈 School Stock Market</h1>
+
+  <!-- Password Gate -->
+  <div id="gateDiv">
+    <h2>Enter Website Password</h2>
+    <input type="password" id="sitePass" placeholder="Password">
+    <button onclick="checkGate()">Enter</button>
+  </div>
+
+  <!-- Login/Register -->
+  <div id="authDiv" class="hidden">
+    <h2>Login / Register</h2>
+    <input type="text" id="email" placeholder="Email"><br>
+    <input type="password" id="password" placeholder="Password"><br>
+    <button onclick="register()">Register</button>
+    <button onclick="login()">Login</button>
+  </div>
+
+  <!-- Stock Market -->
+  <div id="marketDiv" class="hidden">
+    <h2>Welcome <span id="userName"></span></h2>
+    <p>Balance: ₹<span id="balance"></span></p>
+    <div id="stocks"></div>
+    <canvas id="chart" width="400" height="200"></canvas>
+    <br>
+    <button onclick="logout()">Logout</button>
+  </div>
+
+  <!-- Admin Panel -->
+  <div id="adminDiv" class="hidden">
+    <h2>👨‍💼 Admin Panel</h2>
+    <div id="allUsers"></div>
+    <button onclick="logout()">Logout</button>
+  </div>
+
+<script>
+  // ----- Config -----
+  const SITE_PASSWORD = "vse2k25";
+  const ADMIN_EMAIL = "admin62vse.com";
+  const ADMIN_PASS = "adminvse2k25";
+  const FINNHUB_KEY = "d3bm7n1r01qqg7bv706gd3bm7n1r01qqg7bv7070";
+  const START_BALANCE = 100000;
+
+  const STOCKS = [
+    { symbol: "AAPL", name: "organising department" },
+    { symbol: "GOOGL", name: "models department" },
+    { symbol: "MSFT", name: "tech department" },
+    { symbol: "TSLA", name: "finance department" },
+    { symbol: "AMZN", name: "games department" },
+    { symbol: "META", name: "foodstalls department" },
+    { symbol: "NFLX", name: "stalls department" },
+    { symbol: "NVDA", name: "seminar department" },
+    { symbol: "JPM", name: "photography department" }
+  ];
+
+  let currentUser = null;
+
+  // ----- Password Gate -----
+  function checkGate(){
+    if(document.getElementById("sitePass").value === SITE_PASSWORD){
+      document.getElementById("gateDiv").classList.add("hidden");
+      document.getElementById("authDiv").classList.remove("hidden");
+    } else {
+      alert("Wrong password!");
+    }
+  }
+
+  // ----- LocalStorage Users -----
+  function getUsers(){ return JSON.parse(localStorage.getItem("users") || "{}"); }
+  function saveUsers(u){ localStorage.setItem("users", JSON.stringify(u)); }
+
+  function register(){
+    const email = document.getElementById("email").value;
+    const pass = document.getElementById("password").value;
+    let users = getUsers();
+    if(users[email]){ alert("User exists!"); return; }
+    users[email] = { password: pass, balance: START_BALANCE, portfolio:{} };
+    saveUsers(users);
+    alert("Registered! Please login.");
+  }
+
+  function login(){
+    const email = document.getElementById("email").value;
+    const pass = document.getElementById("password").value;
+    let users = getUsers();
+
+    if(email === ADMIN_EMAIL && pass === ADMIN_PASS){
+      currentUser = { email: ADMIN_EMAIL, admin:true };
+      showAdmin();
+      return;
+    }
+
+    if(users[email] && users[email].password === pass){
+      currentUser = { email: email, admin:false };
+      showMarket();
+    } else {
+      alert("Invalid login!");
+    }
+  }
+
+  function logout(){
+    currentUser=null;
+    document.getElementById("authDiv").classList.remove("hidden");
+    document.getElementById("marketDiv").classList.add("hidden");
+    document.getElementById("adminDiv").classList.add("hidden");
+  }
+
+  // ----- Market -----
+  async function fetchPrice(symbol){
+    try {
+      const res = await fetch(`https://finnhub.io/api/v1/quote?symbol=${symbol}&token=${FINNHUB_KEY}`);
+      const data = await res.json();
+      return data.c || 0;
+    } catch(e){ return 0; }
+  }
+
+  async function showMarket(){
+    document.getElementById("authDiv").classList.add("hidden");
+    document.getElementById("marketDiv").classList.remove("hidden");
+    document.getElementById("userName").innerText = currentUser.email;
+
+    let users = getUsers();
+    document.getElementById("balance").innerText = users[currentUser.email].balance;
+
+    let stockDiv = document.getElementById("stocks");
+    stockDiv.innerHTML = "";
+
+    for(let s of STOCKS){
+      let price = await fetchPrice(s.symbol);
+      let userStock = users[currentUser.email].portfolio[s.symbol] || 0;
+
+      let div=document.createElement("div");
+      div.className="stock";
+      div.innerHTML=`
+        <h3>${s.name} (${s.symbol})</h3>
+        <p>Price: ₹${price}</p>
+        <p>You own: ${userStock} shares</p>
+        <input type="number" id="qty-${s.symbol}" placeholder="Qty">
+        <button onclick="buy('${s.symbol}',${price})">Buy</button>
+        <button onclick="sell('${s.symbol}',${price})">Sell</button>
+      `;
+      stockDiv.appendChild(div);
+    }
+
+    drawChart();
+  }
+
+  function buy(symbol, price){
+    let qty=parseInt(document.getElementById(`qty-${symbol}`).value);
+    if(qty<=0) return;
+    let users=getUsers(), user=users[currentUser.email];
+    let cost=qty*price;
+    if(user.balance>=cost){
+      user.balance-=cost;
+      user.portfolio[symbol]=(user.portfolio[symbol]||0)+qty;
+      saveUsers(users); showMarket();
+    } else { alert("Not enough balance!"); }
+  }
+
+  function sell(symbol, price){
+    let qty=parseInt(document.getElementById(`qty-${symbol}`).value);
+    if(qty<=0) return;
+    let users=getUsers(), user=users[currentUser.email];
+    if((user.portfolio[symbol]||0)>=qty){
+      user.portfolio[symbol]-=qty;
+      user.balance+=qty*price;
+      saveUsers(users); showMarket();
+    } else { alert("Not enough shares!"); }
+  }
+
+  // ----- Admin Panel -----
+  function showAdmin(){
+    document.getElementById("authDiv").classList.add("hidden");
+    document.getElementById("adminDiv").classList.remove("hidden");
+    let users=getUsers();
+    let div=document.getElementById("allUsers");
+    div.innerHTML="";
+    for(let u in users){
+      div.innerHTML+=`<div class="adminBox"><b>${u}</b><br>
+        Balance: ₹${users[u].balance}<br>
+        Portfolio: ${JSON.stringify(users[u].portfolio)}</div>`;
+    }
+  }
+
+  // ----- Chart -----
+  async function drawChart(){
+    let prices=[];
+    for(let s of STOCKS){ prices.push(await fetchPrice(s.symbol)); }
+    const ctx=document.getElementById("chart").getContext("2d");
+    new Chart(ctx,{
+      type:"bar",
+      data:{ labels:STOCKS.map(s=>s.name),
+        datasets:[{label:"Current Price",data:prices}] }
+    });
+  }
+</script>
+</body>
+</html>
